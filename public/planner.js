@@ -68,8 +68,9 @@ export function weekStrip(data,state,start,compact=false) {
   return el('div',{class:'weekstrip'},Array.from({length:7},(_,i)=>{
     const date=shift(start,i), sessions=book.sessions.filter(s=>s.date===date && s.status!=='Skipped');
     const race=book.races.find(r=>r.date===date),acts=data.activities.filter(a=>a.date===date);
-    const label=race?.name||sessions[0]?.type||acts[0]?.type||acts[0]?.name||'Open';
-    const completed=sessions.some(s=>done.has(s.id))||acts.length;
+    const hit=sessions.find(s=>done.has(s.id));
+    const label=race?.name||(hit||sessions[0])?.type||acts[0]?.type||acts[0]?.name||'Open';
+    const completed=hit||(!sessions.length&&acts.length);
     return button([el('small',{},weekday(date)),el('b',{},date.slice(-2)),el('span',{},completed?'✓ '+label:label)],()=>{
       state.selected=date;state.week=start;state.month=date.slice(0,7);
       if(compact)location.hash='planner';else refresh();

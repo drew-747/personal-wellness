@@ -36,7 +36,7 @@ export function anatomy(data,state,person,body=false,scan=book.scans[0]) {
   const mode=body?'Evolt':state.mapMode||'Sets',regional=mode==='Evolt', key=regional?'region':'muscle';
   const keys=regional?Object.keys(regions):muscles, label=k=>regional?regions[k]:cap(k);
   const selected=state[key],pick=k=>{if(keys.includes(k)){state[key]=k;refresh();}};
-  const sessions=data.activities.filter(a=>a.sport==='strength' && a.date>shift(data.today,-state.range));
+  const sessions=data.activities.filter(a=>a.sport==='strength' && a.date>shift(data.today,-state.range) && a.date<=data.today);
   const details=Object.fromEntries(keys.map(k=>{
     const rows=sessions.flatMap(s=>s.exercises.map(e=>({...e,date:s.date,count:e.primary.includes(k)?e.sets:e.secondary.includes(k)?e.sets/2:0}))).filter(e=>e.count);
     const sets=sum(rows.map(e=>e.count)), age=rows.length?daysBetween(rows[0].date,data.today):null;

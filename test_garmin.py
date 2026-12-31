@@ -120,7 +120,7 @@ class Web(unittest.TestCase):
         source = Mock()
         with ThreadPoolExecutor(1) as pool:
             garmin.Loader(source).ranged(pool, "Sleep", "sleep", date(2026, 1, 1), date(2026, 3, 20), 1)
-        self.assertEqual([c.kwargs["ttl"] for c in source.call.call_args_list], [garmin.FOREVER, garmin.SHORT, garmin.SHORT])
+        self.assertEqual([c.kwargs["ttl"] for c in source.call.call_args_list], [18 * 86400, garmin.SHORT, garmin.SHORT])
 
     def test_bad_requests(self):
         for query, status in (("", 404), ("view=nope", 404), ("view=day", 400), ("view=day&date=x", 400), ("view=activity&id=../1", 400),
@@ -160,6 +160,14 @@ class Cache(unittest.TestCase):
         self.client.x.side_effect = [1, 2, 3]
         self.assertEqual([self.live.call("x"), self.live.call("x"), self.live.call("x", since=time.time() + 1)], [1, 1, 2])
         self.assertEqual(self.live.call("x", ttl=garmin.FOREVER, since=time.time() + 1), 2)
+
+    def test_a_copy_from_before_the_period_settled_is_fetched_again(self):
+        today = date(2026, 3, 20)
+        ttl = garmin.keep_for(today - timedelta(days=40), today)  # settled 10 days ago
+        self.client.x.side_effect = ["partial", "complete"]
+        for expected, days_ago in (("partial", 35), ("complete", 5), ("complete", 0)):
+            self.assertEqual(self.live.call("x", ttl=ttl), expected)
+            self.live.db.execute("update cache set at = ?", (time.time() - days_ago * 86400,))
 
     def test_rejected_token_is_replaced_once(self):
         self.client.x.side_effect = [http_error(401), 7]

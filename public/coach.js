@@ -89,7 +89,7 @@ function answer(q,data,stale) {
   if (/food|fuel|eat|protein|calor/i.test(q)) return 'Check logged meals and remaining targets in Fuel. Choose familiar carbohydrate-rich foods before a long run. '+(book.profile.diet||'Record stomach comfort afterwards.');
   if (/miss|move|leg|today|sore|rest/i.test(q)) return lead;
   if (/neglect|muscl|lift|gym/i.test(q)){
-    const sets=acts.filter(a=>a.date>shift(today,-6)).flatMap(a=>a.exercises).flatMap(e=>e.primary);
+    const sets=acts.filter(a=>a.date>shift(today,-7)).flatMap(a=>a.exercises).flatMap(e=>e.primary);
     return 'Primary muscles logged in the last 7 days · '+([...new Set(sets)].join(', ')||'none')+'. Check missing exercise names and the Last trained view before adding volume.';
   }
   if (/run|progress|faster/i.test(q))return `Last 28 days · ${stats.runs} runs, ${stats.km} km. Previous 28 · ${before.runs} runs, ${before.km} km. Compare similar routes and effort in Running.`;
@@ -99,7 +99,7 @@ export function coach(data,stale) {
   const input=el('textarea',{required:true,maxlength:600,placeholder:'What should I do today?', 'aria-label':'Question'});
   const output=el('div',{class:'conversation','aria-live':'polite'},(data.chat||[]).map(m=>row(m.q,m.a)));
   function show(q,a){
-    data.chat=[...(data.chat||[]).slice(-5),{q,a}];
+    data.chat=[{q,a},...(data.chat||[]).slice(0,5)]; // newest first
     output.prepend(row(q,a));input.value='';
   }
   function askLocal(q){if(q)show(q,answer(q,data,stale));}

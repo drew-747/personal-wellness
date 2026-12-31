@@ -149,6 +149,12 @@ def chunks(start: date, end: date, months: int):
         at = nxt
 
 
+def keep_for(end: date, today: date):
+    """How long an answer about a period stays good. A copy fetched before the period settled may miss late data, so it is fetched again."""
+    settled_days = (today - SETTLED - end).days
+    return settled_days * 86400 if settled_days > 0 else SHORT
+
+
 # ---------- derived numbers ----------
 
 def sport(type_key):
@@ -286,8 +292,7 @@ class Loader:
         return self.source.last(name, *args, **kwargs)
 
     def ranged(self, pool, label, name, start, end, months, **kwargs):
-        settled = end - SETTLED
-        return [pool.submit(self.get, label, name, a.isoformat(), b.isoformat(), ttl=FOREVER if b < settled else SHORT, **kwargs)
+        return [pool.submit(self.get, label, name, a.isoformat(), b.isoformat(), ttl=keep_for(b, end), **kwargs)
                 for a, b in chunks(start, end, months)]
 
 
@@ -305,14 +310,13 @@ def overview(source, today, since=0):
     load.get("Profile", "get_user_profile_settings")  # fails loudly when the key is not accepted
     with ThreadPoolExecutor(4) as pool:
         search = lambda a, b, ttl: load.get("Activities", "search_activities", start_date=a, end_date=b, limit=500, ttl=ttl)
-        settled = today - SETTLED
         jobs = {
             "daily": load.ranged(pool, "Daily summary", "get_daily_summaries", start, today, 3),
             "sleep": load.ranged(pool, "Sleep", "get_daily_sleep_summaries", start, today, 1),
             "hrv": load.ranged(pool, "Heart rate variability", "get_daily_hrv_summaries", start, today, 1),
             "vo2": load.ranged(pool, "VO2 max", "get_daily_vo2_max", start, today, 3),
             "weight": load.ranged(pool, "Weight", "get_weight_measurements", start, today, 3),
-            "acts": [pool.submit(search, a.isoformat(), b.isoformat(), FOREVER if b < settled else SHORT)
+            "acts": [pool.submit(search, a.isoformat(), b.isoformat(), keep_for(b, today))
                      for a, b in chunks(start, today, 3)],
         }
         zones = pool.submit(load.get, "Heart rate zones", "get_heart_rate_zones", ttl=86400)
@@ -395,8 +399,7 @@ def overview(source, today, since=0):
 
 
 def day(source, today, iso, zone=None, since=0):
-    old = date.fromisoformat(iso) < today - SETTLED
-    ttl, load = FOREVER if old else SHORT, Loader(source, since)
+    ttl, load = keep_for(date.fromisoformat(iso), today), Loader(source, since)
     hr = load.get("Heart rate", "get_daily_heart_rate", iso, ttl=ttl) or {}
     battery = first(load.get("Body Battery", "get_daily_body_battery", iso, iso, chunks=24, ttl=ttl)) or {}
     hrv = load.get("Heart rate variability", "get_daily_hrv", iso, ttl=ttl) or {}
