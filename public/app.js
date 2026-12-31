@@ -15,11 +15,10 @@ const details = new Map(); // activities, days and food logs already fetched
 let since = 0, clockGap = 0; // server time of the last new data, and how far this clock is behind the server
 const zone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const api = async query => {
-  const password = localStorage.getItem('password'); // only the hosted version asks for one
-  const r = await fetch(`/api?${query}&tz=${zone}&since=${since}`, password ? { headers: { Authorization: 'Bearer ' + encodeURIComponent(password) } } : {})
+  const r = await fetch(`/api?${query}&tz=${zone}&since=${since}`)
     .catch(() => { throw Error('The dashboard server did not answer. On your computer, start it again with: uv run app.py'); });
   const body = await r.json().catch(() => ({ error: `The server answered ${r.status}. Try again in a minute.` }));
-  if (!r.ok) throw Object.assign(Error(body.error), { locked: r.status === 401 });
+  if (!r.ok) throw Error(body.error);
   return body;
 };
 const detail = path => {
@@ -316,13 +315,6 @@ function draw() {
   else { main.querySelectorAll('button, select')[spot]?.focus({ preventScroll: true }); main.querySelectorAll('.scroll').forEach((l, i) => { l.scrollTop = lists[i] ?? 0; }); }
 }
 
-function askPassword(problem) {
-  const input = el('input', { type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Password' });
-  main.replaceChildren(el('form', { class: 'state', onsubmit: e => { e.preventDefault(); localStorage.setItem('password', input.value); start(); } },
-    el('h1', {}, 'Enter your password.'), problem ? el('p', { role: 'alert' }, problem) : null, input, el('button', { class: 'solid' }, 'Open dashboard')));
-  input.focus();
-}
-
 // ---------- live updates ----------
 // Garmin only has new data after the watch syncs, so ask for the sync time each minute and reload when it changes.
 const badge = el('span', { class: 'live', role: 'status' });
@@ -353,7 +345,6 @@ async function check() {
     mark = now;
     showBadge();
   } catch (e) {
-    if (e.locked) { checking = false; return start(); }
     showBadge(e.message); wait = 180000;
   }
   checking = false;
@@ -381,7 +372,7 @@ async function start(fresh) {
   else main.replaceChildren(el('div', { class: 'state' }, el('h1', {}, 'Getting your year from Garmin.'), el('p', {}, 'The first time takes up to a minute. After that, only recent days are fetched again.')));
   try {
     if (fresh) since = Date.now() / 1000 + clockGap;
-    mark = await pulse().catch(e => { if (e.locked) throw e; });
+    mark = await pulse().catch(() => {});
     const next=await api('view=overview');
     await loadBook(next.demo,()=>{data.activities=activities({activities:raw},book);draw();});
     raw=next.activities;next.activities=activities(next,book);data=next;
@@ -389,7 +380,6 @@ async function start(fresh) {
     details.clear(); page = null; draw(); showBadge();
     clearTimeout(timer); timer = setTimeout(check, 60000);
   } catch (e) {
-    if (e.locked) { document.querySelectorAll('dialog').forEach(d=>d.close()); localStorage.removeItem('password'); data = null; return askPassword(e.message); }
     console.error(e);
     main.replaceChildren(el('div', { class: 'state', role: 'alert' }, el('h1', {}, 'Your data did not load.'), el('p', {}, e.message), el('button', { class: 'solid', onclick: () => start(true) }, 'Try again')));
   } finally { main.classList.remove('busy'); }

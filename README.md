@@ -1,6 +1,6 @@
 # Personal wellness
 
-A private dashboard for your own Garmin Connect data. It runs on your computer, or on Vercel behind a password, and gets its data from Garmin's official Personal API.
+A private dashboard for your own Garmin Connect data. It runs on your computer, or on Vercel, and gets its data from Garmin's official Personal API.
 
 ## Start
 
@@ -14,12 +14,11 @@ The key expires after the period you picked in Garmin Connect. To replace it, ch
 
 ## Put it on Vercel
 
-A Vercel address is public, so the hosted version asks for a password and shows no data until `DASHBOARD_PASSWORD` is set (16 characters or more).
+**The hosted version has no password. Anyone who knows its address can see your health data**, including heart rate, sleep, weight and the GPS routes of your workouts. To keep it private, run it only on your computer or turn on Deployment Protection in Vercel for the production address.
 
 ```shell
 vercel link
 vercel env add GARMIN_PERSONAL_API_KEY production
-vercel env add DASHBOARD_PASSWORD production
 vercel deploy --prod
 ```
 
