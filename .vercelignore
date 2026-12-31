@@ -1,0 +1,10 @@
+# Upload only what the site needs, so keys and cached health data never leave this computer.
+/*
+!/api
+!/public
+!/garmin.py
+!/web.py
+!/pyproject.toml
+!/uv.lock
+!/vercel.json
+__pycache__
