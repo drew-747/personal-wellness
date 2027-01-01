@@ -2,8 +2,7 @@ import { el } from './charts.js';
 import { emptyState, validate } from './training.js';
 import { measurements,parsePDF } from './evolt.js';
 
-export const local=['localhost','127.0.0.1'].includes(location.hostname);
-export let ai=false,book,refresh;
+export let local=true,ai=false,book,refresh;
 let version,key,saving=false;
 export const button=(text,onclick,cls='btn')=>el('button',{type:'button',class:cls,onclick},text);
 export const actions=(...nodes)=>el('div',{class:'actions'},nodes);
@@ -19,14 +18,25 @@ export function notice(text,alert=false) {
 export async function request(path,body) {
   const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
   const value=await r.json().catch(()=>null);
-  if (!r.ok || !value) throw Error(value?.error || 'Private storage is unavailable. Try again.');
+  if (!r.ok || !value) throw Object.assign(Error(value?.error || 'Private storage is unavailable. Try again.'),{status:r.status});
   return value;
 }
 export async function loadBook(demo,draw) {
   key=demo?'training.demo':'training.personal';
-  const saved=local?await request('/profile'):JSON.parse(localStorage.getItem(key)||'{}');
+  // Only the Vercel copy has no /profile. Any other failure must not fall back to browser storage.
+  let saved=await request('/profile').catch(e=>{if(e.status!==404)throw e;});
+  local=!!saved;
+  saved??=JSON.parse(localStorage.getItem(key)||'{}');
   book=validate({...emptyState(),...saved.state});
   version=saved.version||0;ai=!!saved.ai;refresh=draw;
+}
+/** Picks up entries saved on another device. Returns whether anything changed. */
+export async function sync() {
+  if (!local || saving) return false;
+  const saved=await request('/profile');
+  if (saving || saved.version===version) return false;
+  book=validate({...emptyState(),...saved.state});version=saved.version;
+  return true;
 }
 export async function save(change) {
   if (saving) throw Error('A save is still in progress.');

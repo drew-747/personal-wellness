@@ -48,7 +48,8 @@ export function anatomy(data,state,person,body=false,scan=book.scans[0]) {
   const controls=actions(!body&&select('Map mode',['Sets','Last trained','Evolt'],mode,v=>{state.mapMode=v;state.region=state.muscle=null;refresh();}),
     select('View',['Both','Front','Back','Side'],state.view||'Both',v=>{state.view=v;refresh();}),
     selected&&button('Clear',()=>{state[key]=null;refresh();}));
-  const desc=regional?'Estimated regional lean mass in kg.':mode==='Sets'?'Primary sets + half of assisting sets.':'Brighter regions trained more recently.';
+  const unnamed=sum(sessions.flatMap(s=>s.exercises).filter(e=>!e.primary.length).map(e=>e.sets));
+  const desc=regional?'Estimated regional lean mass in kg.':mode==='Sets'?'Primary sets + half of assisting sets.'+(unnamed?' '+unnamed+' unnamed sets excluded.':''):'Brighter regions trained more recently.';
   const detail=selected?row(label(selected)+' · '+details[selected].text,regional?'Regional fat · '+num(scan?.[selected+'Fat'],2)+' kg':
     [...new Set(details[selected].rows.map(e=>e.name))].join(', ')||'No matching sets in this period.'):null;
   return card('Body map',{w:body?12:6,pill:regional?(scan?.time.slice(0,10)||'Evolt'):state.range+' days'},controls,
@@ -98,7 +99,7 @@ export function manualLogs(){
 export function comparison(rows,before,now) {
   return table(['Metric','Previous','Current','Change'],rows.map(([name,get,fmt])=>{
     const a=mean(before.map(get)),b=mean(now.map(get)),time=['Sleep','Training a day'].includes(name);
-    const diff=a==null||b==null?'—':time?change(Math.round(b*(name==='Sleep'?1/60:60)),Math.round(a*(name==='Sleep'?1/60:60)),' min'):change(b,a);
+    const diff=a==null||b==null?'—':time?change(Math.round(b*(name==='Sleep'?1/60:60)),Math.round(a*(name==='Sleep'?1/60:60)),' min'):(b>a?'+':'')+num(b-a,Math.abs(b)>=100?0:1);
     return [name,a==null?'—':fmt(a),b==null?'—':fmt(b),diff];
   }));
 }

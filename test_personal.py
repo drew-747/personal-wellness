@@ -1,9 +1,14 @@
+import http.client
+import json
 import os
 import tempfile
+import threading
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+from app import Handler, Server
 from personal import explain, workspace
 
 
@@ -32,6 +37,30 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(payload["input"], "test")
         self.assertFalse(payload["store"])
         self.assertNotIn("PRIVATE", str(payload))
+
+    def test_only_named_hosts_can_read_or_write(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(Handler, "private_path", lambda _: Path(folder) / "athlete.db"):
+            for allow in (None, "pc.example.ts.net"):
+                server = Server(("127.0.0.1", 0), partial(Handler, source=None, allow=allow))
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                local = f"127.0.0.1:{server.server_port}"
+
+                def status(host, origin=None):
+                    connection = http.client.HTTPConnection("127.0.0.1", server.server_port)
+                    headers = {"Host": host, **({"Origin": origin, "Content-Type": "application/json"} if origin else {})}
+                    connection.request("POST" if origin else "GET", "/profile", json.dumps({"version": -1}) if origin else None, headers)
+                    code = connection.getresponse().status
+                    connection.close()
+                    return code
+
+                reached = 409  # past the host check, then refused for its old version
+                self.assertEqual([status(local), status(local, f"http://{local}"), status(local, "https://evil.example")], [200, reached, 403])
+                self.assertEqual(status("evil.example"), 403)
+                self.assertEqual(status("pc.example.ts.net"), 200 if allow else 403)
+                self.assertEqual(status("pc.example.ts.net", "https://pc.example.ts.net"), reached if allow else 403)
+                self.assertEqual(status("pc.example.ts.net", "http://pc.example.ts.net"), 403)
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

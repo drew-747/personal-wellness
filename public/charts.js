@@ -37,8 +37,11 @@ function plot(height, label, draw) {
   return box;
 }
 
-function scale(values, fromZero) {
+/** The axis covers at least `room` (5% of the value by default), so a tiny change does not fill the chart. */
+export function scale(values, fromZero, room = Math.max(...values.map(Math.abs)) * .05) {
   let lo = Math.min(...values), hi = Math.max(...values);
+  const pad = fromZero ? 0 : (room - (hi - lo)) / 2;
+  if (pad > 0) { lo = lo >= 0 ? Math.max(0, lo - pad) : lo - pad; hi += pad; }
   if (fromZero) lo = 0;
   if (hi === lo) hi = lo + 1;
   const raw = (hi - lo) / 3, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(s => s * mag >= raw) * mag;
@@ -81,18 +84,24 @@ function axes(root, s, y, left, w, fmt) {
     svg('text', { x: left - 8, y: y(t) + 4, 'text-anchor': 'end' }, fmt(t)));
 }
 function xLabels(root, labels, xOf, w, h) {
-  const every = Math.ceil(labels.length / Math.max(2, Math.floor(w / (16 + 7 * Math.max(...labels.map(l => l.length))))));
-  labels.forEach((l, i) => { if (i % every === 0 && l) root.append(svg('text', { x: Math.max(12, Math.min(w - 14, xOf(i))), y: h - 4, 'text-anchor': 'middle' }, l)); });
+  const gap = 16 + 7 * Math.max(...labels.map(l => l.length));
+  let last = -Infinity;
+  labels.forEach((l, i) => {
+    const x = Math.max(12, Math.min(w - 14, xOf(i)));
+    if (!l || x - last < gap) return;
+    last = x;
+    root.append(svg('text', { x, y: h - 4, 'text-anchor': 'middle' }, l));
+  });
 }
 const empty = text => el('p', { class: 'empty' }, text);
 
 /** series: [{ name, values }], up to two. `band` is a per-point [low, high]; `goal` is { value, name }. */
-export function lines({ series, labels, titles = labels, fmt = String, tick = fmt, height = 190, zero, band, goal, x, sync, markers=[], none = 'No readings in this period.' }) {
+export function lines({ series, labels, titles = labels, fmt = String, tick = fmt, height = 190, zero, room, band, goal, x, sync, markers=[], none = 'No readings in this period.' }) {
   const all = series.flatMap(s => s.values).filter(v => v != null);
   if (all.length < 2) return empty(all.length ? `One reading so far: ${fmt(all[0])}. The line starts with the second.` : none);
   const spread = [...all, ...(band ?? []).flat().filter(v => v != null), ...(goal ? [goal.value] : [])];
   const chart = plot(height, series.map(s => s.name).join(' and ') + ' over time. Use the arrow keys to read values.', (w, h, root) => {
-    const s = scale(spread, zero), left = 14 + 7.2 * Math.max(...s.ticks.map(t => tick(t).length)), top = 10, bottom = h - 24, right = w - 10;
+    const s = scale(spread, zero, room), left = 14 + 7.2 * Math.max(...s.ticks.map(t => tick(t).length)), top = 10, bottom = h - 24, right = w - 10;
     const n = labels.length, x0 = sync ? 0 : x ? x[0] : 0, x1 = sync ? 1440 : x ? x.at(-1) : n - 1;
     const xOf = i => left + ((x ? x[i] : i) - x0) / ((x1 - x0) || 1) * (right - left);
     const y = v => bottom - (v - s.lo) / (s.hi - s.lo) * (bottom - top);

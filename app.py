@@ -20,17 +20,20 @@ class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css",
                       ".html": "text/html; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2"}
 
-    def __init__(self, *args, source, **kwargs):
-        self.source = source
+    def __init__(self, *args, source, allow=None, **kwargs):
+        self.source, self.allow = source, allow  # allow: one more host name, served over HTTPS by a private proxy
         super().__init__(*args, directory=str(ROOT / "public"), **kwargs)
+
+    def hosts(self):
+        port = self.server.server_port
+        return {f"127.0.0.1:{port}": "http", f"localhost:{port}": "http", **({self.allow: "https"} if self.allow else {})}
 
     def private_path(self):
         return ROOT / "data" / ("demo.db" if getattr(self.source, "demo", False) else "athlete.db")
 
     def do_POST(self):
-        host = self.headers.get("Host")
-        port = self.server.server_port
-        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+        host, hosts = self.headers.get("Host"), self.hosts()
+        if host not in hosts or self.headers.get("Origin") != f"{hosts[host]}://{host}":
             return self.send_error(403)
         if self.headers.get_content_type() != "application/json" or self.path not in ("/profile", "/coach"):
             return self.send_error(400)
@@ -48,8 +51,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         # Refuse other host names, so a website cannot reach this health data through DNS rebinding.
-        port = self.server.server_port
-        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        if self.headers.get("Host") not in self.hosts():
             return self.send_error(403)
         url = urlparse(self.path)
         if url.path == "/profile":
@@ -108,6 +110,7 @@ def main():
     parser.add_argument("--demo", action="store_true", help="use made-up sample data instead of Garmin")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--allow-host", metavar="NAME", help="also answer to this name, for a private HTTPS proxy such as Tailscale Serve")
     args = parser.parse_args()
     if args.demo:
         from demo import Demo
@@ -116,9 +119,11 @@ def main():
         check_key()
         source = garmin.Live(ROOT / "data" / "cache.db")
     (ROOT / "data").mkdir(exist_ok=True)
-    server = Server(("127.0.0.1", args.port), partial(Handler, source=source))
+    server = Server(("127.0.0.1", args.port), partial(Handler, source=source, allow=args.allow_host))
     address = f"http://127.0.0.1:{args.port}"
     print(f"Dashboard: {address}   (Ctrl+C to stop)")
+    if args.allow_host:
+        print(f"On your private network: https://{args.allow_host}")
     if not args.no_browser:
         webbrowser.open(address)
     try:

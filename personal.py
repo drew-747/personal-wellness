@@ -15,7 +15,7 @@ def workspace(path, change=None):
         if change is None:
             return 200, {"version": version, "state": json.loads(state), "ai": bool(os.getenv("OPENAI_API_KEY"))}
         if change.get("version") != version:
-            return 409, {"error": "Your profile changed in another tab. Reload before editing it again."}
+            return 409, {"error": "Your profile changed in another tab or on another device. Reload before editing it again."}
         new = change.get("state")
         if not isinstance(new, dict) or not isinstance(new.get("profile"), dict) or any(
             not isinstance(new.get(k), list) or any(not isinstance(item, dict) for item in new[k])

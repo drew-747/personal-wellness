@@ -1,13 +1,14 @@
-import {el,lines} from './charts.js';
+import {el,lines,ring} from './charts.js';
+import {gym} from './gym.js';
 import {short,full,shift,num,hm,mean,unit,card,grid,tiles,tile,big,fine,nothing} from './ui.js';
 import {local,ai,book,save,put,button,actions,link,edit,remove,backup,request,modal,download,error,refresh} from './workspace.js';
-import {daysBetween,monday,periodBounds,summary,weightReview,guidance,matches} from './training.js';
-import {row,fold,session,journal,log,weekStrip,select} from './planner.js';
+import {daysBetween,monday,periodBounds,summary,weightReview,guidance,matches,kind,raceList} from './training.js';
+import {row,fold,session,journal,log,race as editRace,weekStrip,select} from './planner.js';
 import {manualLogs} from './progress.js';
 
 const upcoming=today=>book.races.find(r=>r.date>=today && r.status==='Registered');
 const names={training:'Log training',planner:'Open planner',body:'View scans',races:'Review races',journal:'Journal'};
-const profileFields=[['name','First name'],['goal','Current focus',['Marathon + muscle','Running','Muscle gain','Recovery']],['weight','Target weight · kg','number'],['muscle','Target muscle · kg','number'],['availability','Available training days'],['equipment','Equipment'],['diet','Dietary preferences or restrictions'],['health','Injuries and constraints','textarea'],['context','Approved notes from ChatGPT or your coach','textarea'],['contextSource','Note source and date'],['layout','Today layout',['Full','Compact']],['priority','Show first',['Running','Muscle']]];
+const profileFields=[['name','First name'],['goal','Current focus',['Marathon + muscle','Running','Muscle gain','Recovery']],['weight','Target weight · kg','number'],['muscle','Target muscle · kg','number'],['availability','Available training days'],['equipment','Equipment'],['diet','Dietary preferences or restrictions'],['health','Injuries and constraints','textarea'],['context','Approved notes from ChatGPT or your coach','textarea'],['contextSource','Note source and date'],['priority','Show first',['Running','Muscle']]];
 const nutritionFields=['Training','Rest'].flatMap(day=>['Calories','Protein','Carbs','Fat'].map(m=>[day+m,day+' · '+m+(m==='Calories'?' (kcal)':' (g)'),'number',false,{min:1}]));
 function preferences(fields,title) {
   edit(title,fields,book.profile,p=>save(s=>Object.assign(s.profile,Object.fromEntries(fields.map(([k])=>[k,p[k]])))),'Saved on this device. Blank nutrition targets use Garmin goals when available.');
@@ -15,9 +16,8 @@ function preferences(fields,title) {
 export function homeCards(data,state,stale) {
   const {today,activities:acts}=data, race=upcoming(today), scan=book.scans[0], prev=book.scans[1];
   const rec=guidance(book,acts,today,stale,data.days.at(-1)), last=summary(acts,shift(today,-27),today);
-  const choice=book.decisions.find(d=>d.date===today && d.title===rec.title);
-  const decide=choice=>put('decisions',{date:today,title:rec.title,choice}).catch(error);
-  const done=matches(book.sessions,acts);
+  const choice=book.decisions.find(d=>d.date===today && d.title===rec.title && d.choice==='Not today');
+  const skip=()=>put('decisions',{date:today,title:rec.title,choice:'Not today'}).catch(error);
   const weeks=[-21,-14,-7,0].map(n=>summary(acts,shift(today,n-6),shift(today,n)));
   function weekly(metric,value) {
     const points=weeks.map(w=>w[metric]), peak=Math.max(...points);
@@ -27,24 +27,34 @@ export function homeCards(data,state,stale) {
       el('div',{class:'bars'},points.map(n=>el('span',{style:`height:${Math.max(3,Math.round(n/peak*38))}px`}))),
       el('small',{},metric+' / week')));
   }
-  const next=book.sessions.find(s=>s.date>=today && s.status!=='Skipped' && !done.has(s.id));
-  const focus=card('Today’s focus',{w:7,pill:book.profile.goal||'Daily briefing'},
+  const planWeek=()=>{
+    const start=monday(shift(today,6));
+    state.week=state.selected=start;state.month=start.slice(0,7);location.hash='planner';
+  };
+  const hasPlan=book.sessions.some(s=>s.date>=today && s.status!=='Skipped');
+  const main=rec.action==='gym'?button('Start workout',()=>gym(data),'btn primary'):rec.action==='planner'&&!hasPlan?button('Plan my week',planWeek,'btn primary'):link(names[rec.action],'#'+rec.action);
+  main.classList.add('primary');
+  const focus=card('Today’s focus',{w:7,pill:book.profile.goal||null},
     el('h3',{},rec.title),el('p',{},rec.why),
-    fold('Why this suggestion?',fine(rec.alternative),fine('Based on your check-in, plan and available records through '+short(today)+'. Acknowledging advice does not change your calendar.')),
-    actions(link(names[rec.action],'#'+rec.action),rec.action!=='training'&&link('Correct logs','#settings'),choice?el('strong',{},choice.choice):button('Accept',()=>decide('Accepted'),'btn primary'),
-      button(rec.session?'Move / adjust':'Adjust',()=>session(rec.session||{date:today})),!choice&&button('Skip',()=>decide('Skipped'))),
-    next?fine('Next · '+short(next.date)+' · '+next.type+(next.minutes?' · '+next.minutes+' min':'')):actions(button('Plan a full week →',()=>{
-      const start=monday(shift(today,6));
-      state.week=state.selected=start;state.month=start.slice(0,7);location.hash='planner';
-    })));
-  const countdown=card('Race countdown',{w:5,pill:race?.status||'Goals'},race?[big(daysBetween(today,race.date),'days to go'),el('h3',{},race.name),fine([race.km+' km',full(race.date),race.city].filter(Boolean).join(' · '))]:nothing('Choose a registered race to start a countdown.'),actions(link('Race calendar →','#races')));
-  const running=card('Running',{w:6,pill:'28 days'},weekly('km',big(last.km,'km')),fine(`${last.runs} runs · ${last.longest} km longest run`),actions(link('View running →','#training')));
-  const muscle=card('Muscle & strength',{w:6,pill:scan?'Evolt · '+short(scan.time.slice(0,10)):'28 days'},
+    fold('Why this suggestion?',fine(rec.alternative),fine('Based on your check-in, plan and available records through '+short(today)+'.')),
+    actions(main,rec.session?button('Move or skip',()=>session(rec.session)):choice?fine('Set aside for today.'):button('Not today',skip)));
+  const d=data.days.at(-1), check=book.journal.find(j=>j.date===today);
+  const ready=card('Readiness',{w:5,pill:'Estimate'},el('div',{class:'ready'},ring(d.ready?.value),
+      tiles(tile(hm(d.sleep),'sleep · h:mm'),tile(num(d.hrv),'HRV · ms'),tile(num(d.rhr),'resting · bpm'),tile(num(d.bbNow),'Body Battery'))),
+    d.ready?fold('How readiness is estimated',fine('The average of these parts, each out of 100. It is not a Garmin measurement.'),
+      fine(Object.entries(d.ready.parts).map(([k,v])=>({sleep:'Sleep score',hrv:'HRV',rhr:'Resting pulse',battery:'Body Battery'})[k]+' '+v).join(' · '))):fine('Needs at least two of sleep score, HRV, resting heart rate and Body Battery.'),
+    actions(button(check?'Edit check-in':'Check in',()=>journal(today)),check?fine('You feel: '+check.feeling):null,link('More →','#recovery')));
+  const saved=book.races.find(r=>r.date>=today && r.status==='Interested'), idea=saved||raceList.find(r=>r.date>=today && !book.races.some(x=>x.name===r.name && x.date===r.date));
+  const countdown=card('Race',{w:4,pill:race?.status},race?[big(daysBetween(today,race.date),'days to go'),el('h3',{},race.name),fine([race.km+' km',full(race.date),race.city].filter(Boolean).join(' · '))]:
+      idea?[fine(saved?'You saved this race. Mark it as registered to start the countdown.':'No registered race yet. Next on the calendar:'),el('h3',{},idea.name),fine([full(idea.date),idea.city].filter(Boolean).join(' · '))]:nothing('Add a registered race to start a countdown.'),
+    actions(!race&&idea&&button(saved?'Update status':'Save race',()=>{const {distances,...base}=idea;editRace({...base,km:base.km??distances[0]});}),link('Races →','#races')));
+  const running=card('Running',{w:4,pill:'28 days'},weekly('km',big(last.km,'km')),fine(`${last.runs} runs · ${last.longest} km longest run`),actions(link('View running →','#training')));
+  const muscle=card('Muscle & strength',{w:4,pill:scan?'Evolt · '+short(scan.time.slice(0,10)):'28 days'},
     weekly('sets',scan?big(scan.muscle,'kg skeletal muscle'):big(last.gym,'strength sessions')),
     fine([scan&&scan.weight+' kg body weight',scan&&scan.pct+'% fat',prev&&num(scan.muscle-prev.muscle,2)+' kg muscle change',last.sets+' sets in 28 days'].filter(Boolean).join(' · ')),
     book.profile.muscle&&scan?fine('Muscle goal · '+book.profile.muscle+' kg'):null,actions(link('Body scans →','#body'),link('Strength →','#strength')));
-  return [focus,countdown,card('Your week',{w:12,pill:'Mon – Sun'},weekStrip(data,state,monday(today),true)),
-    ...(book.profile.priority==='Muscle'?[muscle,running]:[running,muscle])];
+  return [focus,ready,card('Your week',{w:12,pill:'Mon – Sun'},weekStrip(data,state,monday(today),true)),
+    ...(book.profile.priority==='Muscle'?[muscle,running]:[running,muscle]),countdown];
 }
 export function journalPage(data) {
   const days=[...book.journal].sort((a,b)=>b.date.localeCompare(a.date));
@@ -96,14 +106,14 @@ export function recap(data,state) {
   const {from,to}=periodBounds(data.today,period,offset);
   const within=r=>r.date>=from && r.date<=to;
   const metrics=summary(data.activities,from,to), plans=book.sessions.filter(s=>within(s) && s.type!=='Rest');
-  const done=matches(plans,data.activities), runs=plans.filter(s=>s.type.endsWith('run'));
+  const done=matches(plans,data.activities), runs=plans.filter(s=>kind(s.type)==='run');
   const lifts=data.activities.filter(a=>within(a) && a.sport==='strength').flatMap(a=>a.exercises);
   const top=lifts.filter(e=>e.max>0).sort((a,b)=>b.max-a.max)[0];
   const volume=lifts.reduce((n,e)=>n+(e.volume||0),0);
   const nights=data.days.filter(d=>within(d)&&d.sleep);
   const coverage=from+' to '+to+' · '+(from<data.days[0].date?'Partial Garmin history from '+data.days[0].date:'Available records only');
   const details=[
-    `${runs.filter(s=>done.has(s.id)).length} of ${runs.length} planned runs completed`,
+    runs.length?`${runs.filter(s=>done.has(s.id)).length} of ${runs.length} planned runs completed`:null,
     volume?num(volume)+' kg lifted':'No lifting volume recorded',
     top?`Heaviest recorded load · ${top.name} ${num(top.max,2)} kg`:null,
     nights.length?`Average sleep · ${hm(mean(nights.map(d=>d.sleep)))} over ${nights.length} nights`:'Sleep unknown',
@@ -111,12 +121,12 @@ export function recap(data,state) {
   const review=[plans.length>done.size?'Check unmatched workouts before moving missed sessions.':'Compare your longest run with your recovery notes before adding distance.',
     metrics.gym?'Check your top lifts and soreness before increasing load.':'Check for missing gym logs or plan your next strength session.'];
   const text=[coverage,`${metrics.km} km · ${metrics.runs} runs · ${metrics.longest} km longest`,
-    `${metrics.gym} strength sessions · ${metrics.sets} sets`,`${done.size} of ${plans.length} planned sessions completed`,details,...review].join('\n');
+    `${metrics.gym} strength sessions · ${metrics.sets} sets`,plans.length?`${done.size} of ${plans.length} planned sessions completed`:null,details,...review].filter(Boolean).join('\n');
   const move=n=>{state.recapOffset=n;refresh();};
   return card('Training recap',{w:12},actions(select('Recap period',['Week','Month','Year'],period,v=>{state.period=v;move(0);}),
     from>data.days[0].date&&button('Previous '+period.toLowerCase(),()=>move(offset-1)),
     offset<0&&button('Next '+period.toLowerCase(),()=>move(offset+1)),button('Export recap',()=>download('recap.txt',text,'text/plain'))),
-    fine(coverage),tiles(tile(metrics.km,'km'),tile(metrics.runs,'runs'),tile(metrics.longest,'longest · km'),tile(metrics.gym,'gym sessions'),tile(metrics.sets,'sets'),tile(done.size+' / '+plans.length,'planned completed')),
+    fine(coverage),tiles(tile(metrics.km,'km'),tile(metrics.runs,'runs'),tile(metrics.longest,'longest · km'),tile(metrics.gym,'gym sessions'),tile(metrics.sets,'sets'),plans.length?tile(done.size+' / '+plans.length,'planned completed'):null),
     fine(details),fold('Two things to review',...review.map(fine)),actions(link('Review plan','#planner'),link('Journal','#journal')));
 }
 function answer(q,data,stale) {

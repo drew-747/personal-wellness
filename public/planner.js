@@ -1,14 +1,14 @@
 import {el} from './charts.js';
 import {at,short,full,weekday,shift,num,hm,card,grid,big,fine,nothing} from './ui.js';
 import {book,refresh,save,upsert,put,button,actions,link,edit,ask,remove,options,notice} from './workspace.js';
-import {daysBetween,monday,sports,muscles,matches,summary,raceList} from './training.js';
+import {daysBetween,monday,sports,muscles,matches,summary,raceList,weekdays,planDefaults,planned,plannedActual,racePlan} from './training.js';
 
 export const row=(title,sub,...buttons)=>el('div',{class:'entry'},el('div',{},el('strong',{},title),sub?fine(sub):null),buttons.length?actions(buttons):null);
 export const select=(label,choices,value,change)=>el('select',{'aria-label':label,onchange:e=>change(e.target.value)},options(choices,value));
 export const fold=(title,...kids)=>el('details',{},el('summary',{},title),kids);
 const day=['date','Date','date',true], positive={min:0.01},whole={min:1,step:1};
 export function session(s) {
-  edit(s.id?'Edit session':'Plan session',[day,['type','Workout',sports],['minutes','Minutes','number'],['note','Details or exercises','textarea'],['status','Completion',['Auto','Planned','Done','Skipped']]],s,r=>save(state=>{
+  edit(s.id?'Edit session':'Plan session',[day,['type','Workout',sports],['minutes','Minutes','number'],['km','Distance · km (runs)','number',false,positive],['pace','Target pace per km (runs)','text',false,{pattern:'[0-9]{1,2}:[0-5][0-9]',placeholder:'5:30',title:'Minutes and seconds, such as 5:30'}],['note','Details or exercises','textarea'],['status','Completion',['Auto','Planned','Done','Skipped']]],s,r=>save(state=>{
     if (s.id && s.date!==r.date) {
       r.original=s.original||s.date;
       upsert(state,'decisions',{date:r.date,title:r.type+' moved from '+s.date,choice:'Moved'});
@@ -56,10 +56,31 @@ export function races(data,state) {
         fine('Review your long-run recovery, practice familiar fueling and confirm the start time, cutoff and kit collection.'),
         actions(link('Review plan','#planner'),link('Check runs','#training'))):null, fine([r.deadline&&'Closes '+r.deadline,r.fee,r.start,r.cutoff&&'Cutoff '+r.cutoff,r.elevation&&r.elevation+' m gain',r.note].filter(Boolean).join(' · ')),
       r.checked?fine('Listed '+r.checked+' · verify availability and cutoffs.'):null,
-      actions(r.url&&link('Organizer ↗',r.url),button(r.id?'Edit race':'Save race',()=>{const {distances,...base}=r;race({...base,km});}),r.id&&button('Delete',()=>remove('races',r))));
+      actions(r.url&&link('Organizer ↗',r.url),canPlan(r,today)&&button('Build plan',()=>buildPlan(r,data),'btn primary'),button(r.id?'Edit race':'Save race',()=>{const {distances,...base}=r;race({...base,km});}),r.id&&button('Delete',()=>remove('races',r))));
   }
   return {eyebrow:'Training / Races',title:[goal?daysBetween(today,goal.date)+' days to '+goal.name:'Your race calendar'],controls,
     body:grid(shown.map(detail),card('Discover more',{w:12},row('Philippines and international events','Curated dates are a snapshot. Add any race from the organizer’s listing.',link('RUNRIO ↗','https://runrio.com/race-calendar/'),link('World Athletics ↗','https://worldathletics.org/competition/calendar-results'))))};
+}
+export const canPlan=(r,today)=>r.id && ['Registered','Interested'].includes(r.status) && daysBetween(today,r.date)>=7 && r.km<=42.5;
+export function buildPlan(r,data) {
+  const d=planDefaults(data.activities,data.today), name=i=>i==null?'None':weekdays[i], day=v=>v==='None'?null:weekdays.indexOf(v);
+  edit('Plan for '+r.name,[['long','Long run day',weekdays],['runs','Runs a week',['3','4']],['upper','Upper body day',['None',...weekdays]],['lower','Lower body day',['None',...weekdays]]],
+    {long:name(d.long),runs:'3',upper:name(d.upper),lower:name(d.lower)},async v=>{
+      const plan=racePlan(r,{long:day(v.long),upper:day(v.upper),lower:day(v.lower),runs:+v.runs},book,data.activities,data.today);
+      if (!plan.sessions.length) throw Error('Every training day before the race already has an entry.');
+      const old=planned(book,data.activities,data.today,r.id).length;
+      ask('Review your race plan',[
+        plan.short?`The longest run this reaches is ${plan.longest} km. That is short for a ${num(r.km,1)} km race, and the plan will not rush to fit more in. Talk to a coach or ask the organizer about a shorter distance.\n\n`:'',
+        plan.weeks.map(w=>`${short(w.from)} · ${num(w.km,1)} km${w.long?' · long run '+w.long+' km':''} · ${w.sessions} session${w.sessions===1?'':'s'}`).join('\n'),
+        `\n\nAdds ${plan.sessions.length} sessions on empty days.`,old?` Replaces ${old} upcoming sessions from the earlier plan, including any you edited.`:'',
+        plan.sessions.some(s=>s.pace)?' Target paces are projected from your best run of the past 90 days. If those runs were all easy, the targets are too slow.':' No target paces, because there is no run of 3 km or more in the past 90 days.',
+        ' General guidance, not medical advice. Stop if you feel pain.'].join(''),
+        ()=>save(s=>{
+          const gone=new Set(planned(s,data.activities,data.today,r.id).map(x=>x.id));
+          s.sessions=s.sessions.filter(x=>!gone.has(x.id));
+          plan.sessions.forEach(x=>upsert(s,'sessions',x));
+        }),'Add to plan');
+    },'Long runs grow by 1 to 2 km a week from your recent longest. Every fourth is lighter, and the last weeks taper. You see the whole plan before anything is saved.');
 }
 function draft(start,today) {
   const rows=[[0,'Upper body',40,'Press, row and pulldown'],[1,'Easy run',20,'Conversational effort or run/walk'],[2,'Lower body',35,'Squat, hinge and calves at familiar loads'],[3,'Rest',0,'Check soreness'],[4,'Upper body',40,'Incline press, row and arms'],[5,'Rest',0,'Recovery'],[6,'Easy run',30,'Finish comfortable']];
@@ -98,6 +119,7 @@ export function planner(data,state,openActivity,monthly=false) {
   const first=month+'-01',d=at(first), lead=(d.getDay()+6)%7, count=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
   const agenda=book.sessions.filter(s=>s.date===date), other=book.races.filter(r=>r.date===date);
   const logbook=data.activities.filter(a=>a.date===date);
+  const goal=book.races.find(r=>r.date>=today && r.status==='Registered'), fromPlan=planned(book,data.activities,today);
   const cells=()=>el('div',{class:'month'},'Mon Tue Wed Thu Fri Sat Sun'.split(' ').map(w=>el('b',{},w)),Array.from({length:lead},()=>el('div')),Array.from({length:count},(_,i)=>{
     const iso=shift(first,i), n=data.activities.filter(a=>a.date===iso).length;
     const marks=[book.races.some(r=>r.date===iso)?'Race':'',book.sessions.some(s=>s.date===iso && s.status!=='Skipped')?'Plan':'',n?n+' logged':''].filter(Boolean);
@@ -106,15 +128,20 @@ export function planner(data,state,openActivity,monthly=false) {
   }));
   const week=book.sessions.filter(s=>s.date>=start&&s.date<=shift(start,6)&&s.type!=='Rest' && s.status!=='Skipped');
   return {eyebrow:monthly?'Calendar':'Training / Planner',title:[monthly?d.toLocaleDateString('en',{month:'long',year:'numeric'}):short(start)+' – '+short(shift(start,6))],controls,
-    body:grid(monthly?card('Monthly activity',{w:7},cells(),fine('Gold · race     Blue · planned     Mint · recorded')):card('Training week',{w:12,pill:week.filter(s=>done.has(s.id)).length+' / '+week.length+' complete'},weekStrip(data,state,start),actions(button('Preview starter week',()=>draft(start,today)),link('Month view','#calendar'))),
+    body:grid(monthly?card('Monthly activity',{w:7},cells(),fine('Gold · race     Blue · planned     Mint · recorded')):card('Training week',{w:12,pill:week.filter(s=>done.has(s.id)).length+' / '+week.length+' complete'},weekStrip(data,state,start),actions(goal&&canPlan(goal,today)&&button(planned(book,data.activities,today,goal.id).length?'Rebuild race plan':'Build race plan',()=>buildPlan(goal,data),'btn primary'),
+      button('Preview starter week',()=>draft(start,today)),link('Month view','#calendar'),
+      fromPlan.length&&button('Remove race plan',()=>ask('Remove race plan?',`This deletes ${fromPlan.length} upcoming sessions that came from a race plan, including any you edited. Completed and past sessions stay.`,
+        ()=>save(s=>{const gone=new Set(fromPlan.map(x=>x.id));s.sessions=s.sessions.filter(x=>!gone.has(x.id));}),'Remove plan')))),
       card(full(date),{w:monthly?5:7},actions(button('Plan session',()=>session({date}),'btn primary'),date<=today&&button('Check in',()=>journal(date)),button('Add race',()=>race({date}))),
         other.map(r=>row(r.name,r.km+' km · '+r.status,button('Edit race',()=>race(r)))),
-        agenda.map(s=>row(s.type+(s.minutes?' · '+s.minutes+' min':''),[done.has(s.id)?'Completed':s.status==='Auto'?'Planned':s.status,s.note,s.original&&'Moved from '+s.original].filter(Boolean).join(' · '),
+        agenda.map(s=>row(s.type+(s.minutes?' · '+s.minutes+' min':''),[done.has(s.id)?'Completed':s.status==='Auto'?'Planned':s.status,
+          plannedActual(s,done.get(s.id))||[s.km&&s.km+' km',s.pace&&s.pace+' /km'].filter(Boolean).join(' at '),s.note,s.original&&'Moved from '+s.original].filter(Boolean).join(' · '),
           button('Edit / move',()=>session(s)),button('Delete',()=>remove('sessions',s)))),
         logbook.map(a=>row(a.name,hm(a.seconds)+' h'+(a.meters?' · '+num(a.meters/1000,2)+' km':''),button('Details',()=>openActivity(a)))),
         !agenda.length&&!other.length&&!logbook.length?nothing('Open day. Add a workout or leave it free.'):null,
         date<=today && date>=data.days[0].date?button('View daily readings',()=>{state.day=date;location.hash='home';}):null),
       card('Workout templates',{w:monthly?12:5},fine('Reuse a past session or start with a preset.'),
-        [...new Map([...book.sessions].reverse().filter(s=>s.type!=='Rest').map(s=>[s.type+' '+(s.note||''),s])).values()].slice(0,5).map(s=>row(s.type,s.note,button('Use',()=>session({date,type:s.type,minutes:s.minutes,note:s.note})))),
-        actions(button('Upper body',()=>session({date,type:'Upper body',note:'Press, row, pulldown and arms'})),button('Lower body',()=>session({date,type:'Lower body',note:'Squat, hinge and calves'})),button('Easy run',()=>session({date,type:'Easy run',note:'Conversational effort'})))) )};
+        [...new Map([...book.sessions].reverse().filter(s=>s.type!=='Rest' && !s.plan).map(s=>[s.type+' '+(s.note||''),s])).values()].slice(0,5).map(s=>row(s.type,s.note,button('Use',()=>session({date,type:s.type,minutes:s.minutes,km:s.km,pace:s.pace,note:s.note})))),
+        actions(button('Upper body',()=>session({date,type:'Upper body',note:'Press, row, pulldown and arms'})),button('Lower body',()=>session({date,type:'Lower body',note:'Squat, hinge and calves'})),button('Easy run',()=>session({date,type:'Easy run',note:'Conversational effort'})),
+          button('Tempo run',()=>session({date,type:'Tempo run',note:'10 min easy, 20 min comfortably hard, 5 min easy'})),button('Intervals',()=>session({date,type:'Intervals',note:'10 min easy, 6 × 2 min hard with 2 min easy between, 5 min easy'})))) )};
 }
