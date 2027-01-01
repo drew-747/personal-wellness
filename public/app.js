@@ -205,7 +205,10 @@ const pages = {
     const wide = key => buckets(key, mean, 100).values, info = detail('view=day&date=' + d.date);
     return {
       eyebrow: 'Recovery', controls: [ranges()], title: [sleepWords(d.score), d.ready ? `Est. readiness is ${d.ready.value}.` : 'No readiness yet.'],
-      body: grid(readyCard(d, { w: 3, h: 2, pill: 'Estimate' }), nightCard(d, { w: 5 }),
+      body: grid(card('Morning check-in',{w:12,pill:full(data.today)},
+        fine(book.journal.find(j=>j.date===data.today)?.feeling||'How do you feel compared with your watch readings?'),
+        actions(button('Check in',()=>journal(data.today)),link('Review notes','#journal')),
+        d.date!==data.today?fine('Latest available night · '+full(d.date)):null),readyCard(d, { w: 3, h: 2, pill: 'Estimate' }), nightCard(d, { w: 5 }),
         card('Sleep, seven nights', { w: 4, pill: avg ? `Average ${hm(avg)}` : null }, columns({ name: 'Sleep', values: week.map(x => x.sleep ? x.sleep / 3600 : null), labels: week.map(x => weekday(x.date)), titles: week.map(x => full(x.date)), fmt: v => hm(v * 3600), tick: v => num(v, 1), goal: d.need ? { value: d.need / 60, name: `Need ${hm(d.need * 60)}` } : null })),
         card('Heart rate variability', { w: 5, pill: d.hrvStatus }, d.hrv ? big(num(d.hrv), `ms, usual is ${d.hrvLow ?? '–'} to ${d.hrvHigh ?? '–'}`) : null, lines({ series: [{ name: 'HRV', values: hrv.values }], ...hrv, band: wide('hrvLow').map((v, i) => [v, wide('hrvHigh')[i]]), fmt: unit('ms'), tick: num, height: 170, none: 'Your watch has not reported overnight HRV in this period.' }), fine('The shaded band is your usual range.')),
         card('Resting heart rate', { w: 4 }, d.rhr ? big(num(d.rhr), `bpm, usual is ${num(d.usualRhr)}`) : null, trend('Resting heart rate', 'rhr', unit('bpm'), { height: 170 })),
@@ -261,7 +264,7 @@ const pages = {
     const compare = [['Sleep', d => d.sleep, hm], ['Sleep score', d => d.score, v => num(v)], ['HRV', d => d.hrv, unit('ms')], ['Resting heart rate', d => d.rhr, unit('bpm', 1)], ['Stress', d => d.stress, v => num(v)], ['Steps', d => d.steps, v => num(v)], ['Training a day', timeOf, v => hm(v * 3600)]];
     // Compare the morning after against everything else, over the whole year.
     const pairs = data.days.map((d, i) => ({ d, prev: data.days[i - 1], load: loads[i - 1] })).slice(1), hard = [...loads].filter(Boolean).sort((a, b) => a - b)[Math.floor(loads.filter(Boolean).length * .66)] ?? Infinity;
-    const effect = (name, test, get, fmt) => { const a = pairs.filter(p => test(p) === true && get(p) != null), b = pairs.filter(p => test(p) === false && get(p) != null); return a.length > 9 && b.length > 9 ? el('li', { class: 'row' }, el('span', { style: 'flex:2' }, name), el('span', {}), el('span', {}, `${fmt(mean(a.map(get)))}, otherwise ${fmt(mean(b.map(get)))}`)) : null; };
+    const effect = (name, test, get, fmt) => { const a = pairs.filter(p => test(p) === true && get(p) != null), b = pairs.filter(p => test(p) === false && get(p) != null); return a.length > 9 && b.length > 9 ? el('li', { class: 'row' }, el('span', { style: 'flex:2' }, name), el('span', {}), el('span', {}, `${fmt(mean(a.map(get)))} (n=${a.length}), otherwise ${fmt(mean(b.map(get)))} (n=${b.length})`)) : null; };
     const effects = [effect('HRV after 7:30 or more of sleep', p => p.d.sleep ? p.d.sleep >= 27000 : null, p => p.d.hrv, unit('ms', 1)), effect('HRV the night after a hard session', p => p.load >= hard, p => p.d.hrv, unit('ms', 1)),
       effect('Resting heart rate the day after a hard session', p => p.load >= hard, p => p.d.rhr, unit('bpm', 1)), effect('Sleep score after 10,000 steps', p => p.prev.steps ? p.prev.steps >= 10000 : null, p => p.d.score, v => num(v, 1))].filter(Boolean);
     return {

@@ -15,7 +15,7 @@ export function scanCards(data,state,person) {
   const pick=scans.find(s=>s.time===state.scanTime)||first;
   const prior=scans.filter(s=>s.time<pick.time), prev=prior.find(s=>s.time===state.prevTime)||prior[0];
   const upload=card('Evolt 360',{w:5,pill:first?scans.length+' saved':'No scans'},uploader(),
-    first?row('Latest · '+first.time.replace('T',' '),daysBetween(first.time.slice(0,10),data.today)>=28?'Consider a repeat under similar conditions before exercise.':'Repeat under comparable conditions in 4–6 weeks.'):nothing('Add a report to begin your muscle and body fat history.'),
+    first?row('Latest · '+first.time.replace('T',' '),daysBetween(first.time.slice(0,10),data.today)>=28?'Consider a repeat under similar conditions before exercise.':'Comparison window · '+short(shift(first.time.slice(0,10),28))+' – '+short(shift(first.time.slice(0,10),42))+'. Repeat under similar conditions.'):nothing('Add a report to begin your muscle and body fat history.'),
     first?actions(button('Export CSV',()=>download('evolt.csv',[['Scan time',...Object.values(measurements)],...scans.map(s=>[s.time,...fields.map(k=>s[k])])].map(r=>r.join(',')).join('\r\n'),'text/csv'))):null);
   if (!first) return [upload,card('What gets saved',{w:7},fine('Review dates, measurements and regional values before saving. Reference ranges and supplements do not change your goals. Your Garmin scale history stays separate.'))];
   const metric=state.scanMetric||'muscle';

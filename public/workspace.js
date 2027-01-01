@@ -109,16 +109,22 @@ export async function scanEditor(scan={},file=null) {
   if (file) {
     content.append(note('Reading the report on this device…'));
     try {
-      scan=await parsePDF(file,canvas);
+      const {reportName,...parsed}=await parsePDF(file,canvas);
+      scan=parsed;
       if (!dlg.open) return;
       if (book.scans.some(s=>s.hash===scan.hash || s.time===scan.time)) throw Error('Already imported. Choose Edit in scan history to make corrections.');
-      content.replaceChildren(el('details',{},el('summary',{},'Compare with original report'),canvas));
+      const name=book.profile.name?.trim().toLowerCase();
+      const matched=name && reportName.toLowerCase().split(/\s+/).includes(name);
+      const identity=matched?'First name matches your profile.':'Confirm this report belongs to you.';
+      content.replaceChildren(note((reportName||'Name unavailable')+' · '+identity),
+        el('details',{open:!matched},el('summary',{},'Compare with original report'),canvas));
+      try { validateScan(scan); } catch(e) { content.append(el('p',{class:'error'},e.message)); }
     }catch(e){
       content.replaceChildren(button('Enter manually',()=>{dlg.close();scanEditor();}));
       fail(Error(e.name==='PasswordException'?'Unlock the PDF first.':e.message));return;
     }
   }
-  content.append(note('Verify the time and values before saving. '+(scan.units==='lb'?'Pounds converted to kg. ':'')+'Weight, muscle mass and body fat % are required. Report suggestions stay separate from active nutrition targets. The PDF is discarded.'));
+  content.append(note('Verify the name, time and values before saving. '+(scan.units==='lb'?'Pounds converted to kg. ':'')+'Weight, muscle mass and body fat % are required. Report suggestions stay separate from active nutrition targets. The PDF is discarded.'));
   const fields=[['time','Scan time','datetime-local',true,{class:'stamp'}],...Object.entries(measurements).map(([k,l])=>[k,l,'number',['weight','muscle','pct'].includes(k)]),['conditions','Conditions and corrections','textarea']];
   content.append(form(fields,scan,async r=>{
     await put('scans',{...r,source:scan.source||'Manual',edited:new Date().toISOString()});dlg.close();notice('Scan saved.');

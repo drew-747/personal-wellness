@@ -1,7 +1,7 @@
 import {el,lines} from './charts.js';
 import {short,full,shift,num,hm,mean,unit,card,grid,tiles,tile,big,fine,nothing} from './ui.js';
 import {local,ai,book,save,put,button,actions,link,edit,remove,backup,request,modal,download,error,refresh} from './workspace.js';
-import {daysBetween,monday,summary,guidance,matches} from './training.js';
+import {daysBetween,monday,periodBounds,summary,weightReview,guidance,matches} from './training.js';
 import {row,fold,session,journal,log,weekStrip,select} from './planner.js';
 import {manualLogs} from './progress.js';
 
@@ -14,20 +14,33 @@ function preferences(fields,title) {
 }
 export function homeCards(data,state,stale) {
   const {today,activities:acts}=data, race=upcoming(today), scan=book.scans[0], prev=book.scans[1];
-  const rec=guidance(book,acts,today,stale), last=summary(acts,shift(today,-27),today);
+  const rec=guidance(book,acts,today,stale,data.days.at(-1)), last=summary(acts,shift(today,-27),today);
   const choice=book.decisions.find(d=>d.date===today && d.title===rec.title);
   const decide=choice=>put('decisions',{date:today,title:rec.title,choice}).catch(error);
-  const next=book.sessions.find(s=>s.date>=today && s.status!=='Skipped' && !matches(book.sessions,acts).has(s.id));
+  const done=matches(book.sessions,acts);
+  const weeks=[-21,-14,-7,0].map(n=>summary(acts,shift(today,n-6),shift(today,n)));
+  function weekly(metric,value) {
+    const points=weeks.map(w=>w[metric]), peak=Math.max(...points);
+    if (!peak) return value;
+    const label='Weekly '+metric+', oldest first · '+points.join(', ');
+    return el('div',{class:'weekly'},value,el('div',{class:'spark',role:'img','aria-label':label,title:label},
+      el('div',{class:'bars'},points.map(n=>el('span',{style:`height:${Math.max(3,Math.round(n/peak*38))}px`}))),
+      el('small',{},metric+' / week')));
+  }
+  const next=book.sessions.find(s=>s.date>=today && s.status!=='Skipped' && !done.has(s.id));
   const focus=card('Today’s focus',{w:7,pill:book.profile.goal||'Daily briefing'},
     el('h3',{},rec.title),el('p',{},rec.why),
     fold('Why this suggestion?',fine(rec.alternative),fine('Based on your check-in, plan and available records through '+short(today)+'. Acknowledging advice does not change your calendar.')),
-    actions(link(names[rec.action],'#'+rec.action),choice?el('strong',{},choice.choice):button('Accept',()=>decide('Accepted'),'btn primary'),
+    actions(link(names[rec.action],'#'+rec.action),rec.action!=='training'&&link('Correct logs','#settings'),choice?el('strong',{},choice.choice):button('Accept',()=>decide('Accepted'),'btn primary'),
       button(rec.session?'Move / adjust':'Adjust',()=>session(rec.session||{date:today})),!choice&&button('Skip',()=>decide('Skipped'))),
-    next?fine('Next · '+short(next.date)+' · '+next.type+(next.minutes?' · '+next.minutes+' min':'')):null);
+    next?fine('Next · '+short(next.date)+' · '+next.type+(next.minutes?' · '+next.minutes+' min':'')):actions(button('Plan a full week →',()=>{
+      const start=monday(shift(today,6));
+      state.week=state.selected=start;state.month=start.slice(0,7);location.hash='planner';
+    })));
   const countdown=card('Race countdown',{w:5,pill:race?.status||'Goals'},race?[big(daysBetween(today,race.date),'days to go'),el('h3',{},race.name),fine([race.km+' km',full(race.date),race.city].filter(Boolean).join(' · '))]:nothing('Choose a registered race to start a countdown.'),actions(link('Race calendar →','#races')));
-  const running=card('Running',{w:6,pill:'28 days'},big(last.km,'km'),fine(`${last.runs} runs · ${last.longest} km longest run`),actions(link('View running →','#training')));
+  const running=card('Running',{w:6,pill:'28 days'},weekly('km',big(last.km,'km')),fine(`${last.runs} runs · ${last.longest} km longest run`),actions(link('View running →','#training')));
   const muscle=card('Muscle & strength',{w:6,pill:scan?'Evolt · '+short(scan.time.slice(0,10)):'28 days'},
-    scan?big(scan.muscle,'kg skeletal muscle'):big(last.gym,'strength sessions'),
+    weekly('sets',scan?big(scan.muscle,'kg skeletal muscle'):big(last.gym,'strength sessions')),
     fine([scan&&scan.weight+' kg body weight',scan&&scan.pct+'% fat',prev&&num(scan.muscle-prev.muscle,2)+' kg muscle change',last.sets+' sets in 28 days'].filter(Boolean).join(' · ')),
     book.profile.muscle&&scan?fine('Muscle goal · '+book.profile.muscle+' kg'):null,actions(link('Body scans →','#body'),link('Strength →','#strength')));
   return [focus,countdown,card('Your week',{w:12,pill:'Mon – Sun'},weekStrip(data,state,monday(today),true)),
@@ -60,7 +73,7 @@ export function nutrition(data,v) {
   const left=m=>goal(m)&&e[m.toLowerCase()]!=null?Math.round(goal(m)-e[m.toLowerCase()]):null;
   const logged=v.days.filter(r=>r.eaten?.calories), avg=mean(logged.map(r=>r.eaten.calories));
   const foods=p.diet?'Check choices against your preferences · '+p.diet:'Use foods you already tolerate.';
-  const protein=left('Protein'),carbs=left('Carbs');
+  const protein=left('Protein'),carbs=left('Carbs'),scan=book.scans[0];
   const long=book.sessions.find(s=>s.date>=today && s.type==='Long run' && s.status!=='Skipped');
   return [card('Your targets',{w:6,pill:mode+' day'},
     tiles(metrics.map(m=>tile(goal(m)||'—',m+(m==='Calories'?' · kcal':' · g')+(left(m)==null?'':left(m)<0?' · '+(-left(m))+' over':' · '+left(m)+' left')))),
@@ -70,21 +83,48 @@ export function nutrition(data,v) {
       fine(foods),fold('Weekly grocery ideas',fine('Choose a protein, a carbohydrate staple, fruit, vegetables and a fat source. Try tofu with rice and vegetables, oats with banana, or eggs on toast. Substitute for allergies and restrictions.')),
       row(long?'Long run · '+short(long.date):'Long-run practice',long?.minutes>=60 && long.minutes<=150?`For ${long.minutes} min, a practice range is ${Math.round(long.minutes/2)}–${long.minutes} g carbohydrate total. Start with familiar foods.†`:'Plan fluids and familiar foods before longer sessions. Record what you tolerated.'),
       actions(button('Log fueling',()=>journal(today)),link('† AIS guidance ↗','https://www.ausport.gov.au/ais/nutrition/supplements/group_a/sports-foods2/sports-bar2/how-and-when-do-i-use-it'))),
-    card('Protein by meal',{w:12},d.meals.some(m=>m.protein!=null)?tiles(d.meals.filter(m=>m.protein!=null).map(m=>tile(num(m.protein)+' g',m.name))):nothing('Meal-level protein is unavailable.'))];
+    card('Muscle gain review',{w:6},fine(weightReview(book.journal,today)),
+      scan?fold('From your '+short(scan.time.slice(0,10))+' scan',
+        fine(`At ${scan.weight} kg, 1.6–2.0 g/kg works out to about ${Math.round(scan.weight*1.6)}–${Math.round(scan.weight*2)} g of protein per day. This is an example within the ISSN range for healthy exercising adults.`),
+        scan.proteinMin&&scan.proteinMax?fine(`Evolt suggests ${scan.proteinMin}–${scan.proteinMax} g per day. Your active targets stay separate.`):null,
+        link('ISSN guidance ↗','https://pmc.ncbi.nlm.nih.gov/articles/pmid/28642676/')):null,
+      actions(link('Log weight','#journal'),link('Review lifts','#strength'))),
+    card('Protein by meal',{w:6},d.meals.some(m=>m.protein!=null)?tiles(d.meals.filter(m=>m.protein!=null).map(m=>tile(num(m.protein)+' g',m.name))):nothing('Meal-level protein is unavailable.'))];
 }
 export function recap(data,state) {
-  const period=state.period||'Week',from=period==='Week'?monday(data.today):period==='Month'?data.today.slice(0,7)+'-01':data.today.slice(0,4)+'-01';
-  const metrics=summary(data.activities,from,data.today),plans=book.sessions.filter(s=>s.date>=from && s.date<=data.today && s.type!=='Rest');
-  const done=matches(plans,data.activities), text=`${from} to ${data.today}\n${metrics.km} km · ${metrics.runs} runs · ${metrics.longest} km longest\n${metrics.gym} strength sessions · ${metrics.sets} sets\n${done.size} of ${plans.length} planned sessions completed`;
-  return card('Training recap',{w:12},actions(select('Recap period',['Week','Month','Year'],period,v=>{state.period=v;refresh();}),button('Export recap',()=>download('recap.txt',text,'text/plain'))),
-    tiles(tile(metrics.km,'km'),tile(metrics.runs,'runs'),tile(metrics.longest,'longest · km'),tile(metrics.gym,'gym sessions'),tile(metrics.sets,'sets'),tile(done.size+' / '+plans.length,'planned completed')),
-    fine(from+' to '+data.today+' · available records only. '+(plans.length>done.size?'Review skipped sessions before adding more.':'Review effort and soreness before increasing workload.')));
+  const period=state.period||'Week', offset=state.recapOffset||0;
+  const {from,to}=periodBounds(data.today,period,offset);
+  const within=r=>r.date>=from && r.date<=to;
+  const metrics=summary(data.activities,from,to), plans=book.sessions.filter(s=>within(s) && s.type!=='Rest');
+  const done=matches(plans,data.activities), runs=plans.filter(s=>s.type.endsWith('run'));
+  const lifts=data.activities.filter(a=>within(a) && a.sport==='strength').flatMap(a=>a.exercises);
+  const top=lifts.filter(e=>e.max>0).sort((a,b)=>b.max-a.max)[0];
+  const volume=lifts.reduce((n,e)=>n+(e.volume||0),0);
+  const nights=data.days.filter(d=>within(d)&&d.sleep);
+  const coverage=from+' to '+to+' · '+(from<data.days[0].date?'Partial Garmin history from '+data.days[0].date:'Available records only');
+  const details=[
+    `${runs.filter(s=>done.has(s.id)).length} of ${runs.length} planned runs completed`,
+    volume?num(volume)+' kg lifted':'No lifting volume recorded',
+    top?`Heaviest recorded load · ${top.name} ${num(top.max,2)} kg`:null,
+    nights.length?`Average sleep · ${hm(mean(nights.map(d=>d.sleep)))} over ${nights.length} nights`:'Sleep unknown',
+  ].filter(Boolean).join(' · ');
+  const review=[plans.length>done.size?'Check unmatched workouts before moving missed sessions.':'Compare your longest run with your recovery notes before adding distance.',
+    metrics.gym?'Check your top lifts and soreness before increasing load.':'Check for missing gym logs or plan your next strength session.'];
+  const text=[coverage,`${metrics.km} km · ${metrics.runs} runs · ${metrics.longest} km longest`,
+    `${metrics.gym} strength sessions · ${metrics.sets} sets`,`${done.size} of ${plans.length} planned sessions completed`,details,...review].join('\n');
+  const move=n=>{state.recapOffset=n;refresh();};
+  return card('Training recap',{w:12},actions(select('Recap period',['Week','Month','Year'],period,v=>{state.period=v;move(0);}),
+    from>data.days[0].date&&button('Previous '+period.toLowerCase(),()=>move(offset-1)),
+    offset<0&&button('Next '+period.toLowerCase(),()=>move(offset+1)),button('Export recap',()=>download('recap.txt',text,'text/plain'))),
+    fine(coverage),tiles(tile(metrics.km,'km'),tile(metrics.runs,'runs'),tile(metrics.longest,'longest · km'),tile(metrics.gym,'gym sessions'),tile(metrics.sets,'sets'),tile(done.size+' / '+plans.length,'planned completed')),
+    fine(details),fold('Two things to review',...review.map(fine)),actions(link('Review plan','#planner'),link('Journal','#journal')));
 }
 function answer(q,data,stale) {
-  const {today,activities:acts}=data, [s,p]=book.scans, race=upcoming(today), g=guidance(book,acts,today,stale);
+  const {today,activities:acts}=data, [s,p]=book.scans, race=upcoming(today), g=guidance(book,acts,today,stale,data.days.at(-1));
   const stats=summary(acts,shift(today,-27),today), before=summary(acts,shift(today,-55),shift(today,-28));
   const lead=`${g.title}. ${g.why} ${g.alternative}`;
-  if (/scan|mass|body fat|bulk|gaining|weight/i.test(q)) return !s?'Import your latest Evolt scan in Body.':`${s.time.slice(0,10)} · ${s.weight} kg, ${s.muscle} kg skeletal muscle, ${s.pct}% fat. `+(p?`Measured change since ${p.time.slice(0,10)} · ${num(s.muscle-p.muscle,2)} kg muscle, ${num(s.pct-p.pct,2)} percentage points fat. Compare hydration, waist and lifts before drawing conclusions.`:'One scan is a baseline. Repeat under similar conditions before drawing conclusions.');
+  if (/bulk|gaining|gain muscle|gain weight/i.test(q)) return weightReview(book.journal,today)+' '+stats.gym+' strength sessions logged in the past 28 days. Review your lifts in Strength and compare your protein goal in Fuel.';
+  if (/scan|mass|body fat|weight/i.test(q)) return !s?'Import your latest Evolt scan in Body.':`${s.time.slice(0,10)} · ${s.weight} kg, ${s.muscle} kg skeletal muscle, ${s.pct}% fat. `+(p?`Measured change since ${p.time.slice(0,10)} · ${num(s.muscle-p.muscle,2)} kg muscle, ${num(s.pct-p.pct,2)} percentage points fat. Compare hydration, waist and lifts before drawing conclusions.`:'One scan is a baseline. Repeat under similar conditions before drawing conclusions.');
   if (/race|marathon|ayala|track/i.test(q)) return (race?`${race.name}, ${race.km} km in ${daysBetween(today,race.date)} days. `:'Set a registered race. ')+`${stats.km} km logged in 28 days, longest ${stats.longest} km. `+(race&&stats.longest<race.km/2?'Review missing runs and shorter options with a coach and organizer. Do not compress the build.':'Review your preparation and long-run recovery before committing.');
   if (/food|fuel|eat|protein|calor/i.test(q)) return 'Check logged meals and remaining targets in Fuel. Choose familiar carbohydrate-rich foods before a long run. '+(book.profile.diet||'Record stomach comfort afterwards.');
   if (/miss|move|leg|today|sore|rest/i.test(q)) return lead;
@@ -117,7 +157,7 @@ export function coach(data,stale) {
   }
   return {eyebrow:'Personal coach',title:['Ask about your progress'],controls:[],body:grid(card('Ask coach',{w:8,pill:'Local by default'},
     el('form',{onsubmit:e=>{e.preventDefault();askLocal(input.value.trim());}},input,actions(el('button',{class:'btn primary'},'Ask locally'),ai&&button('Preview AI request',preview))),
-    actions(['Today','My race','Scan progress','Running','Gym','Fuel'].map(q=>button(q,()=>askLocal(q)))),output),
+    actions(['Today','My race','Scan progress','Running','Gym','Bulking','Fuel'].map(q=>button(q,()=>askLocal(q)))),output),
     card('Your context',{w:4},fine('Local replies use matching topics and your records. They cannot diagnose injuries or determine medical clearance.'),
       row(book.profile.goal||'Goals',book.profile.context||'Add selected ChatGPT notes to your profile.'),
       fine(ai?'AI is optional. Review each message before sending.':'To enable optional AI, set OPENAI_API_KEY on the local server and restart.'),actions(link('Profile','#settings'),link('Adjust plan','#planner'))))};

@@ -23,7 +23,7 @@ header p { font-size:14px; color:white; font-weight:700; margin-bottom:7px }
 h1 { font-size:clamp(30px,3.2vw,47px);font-weight:600;overflow-wrap:anywhere }
 h1 span+span { font-size:.56em; color:#fff; margin-top:10px; letter-spacing:-.025em;line-height:1.25 }
 .controls { max-width:100%;gap:7px }
-.controls>.group,.controls select,.controls .live,header .pill { background:#101f3ae8 }
+.controls .btn:not(.primary),.controls>.group,.controls select,.controls .live,header .pill { background:#101f3ae8 }
 .controls>.group>button { min-height:32px }
 .controls>.group:last-child button { display:grid;place-items:center }
 .controls>select { max-width:225px }
@@ -76,6 +76,12 @@ details canvas {width:100%}
 .entry>div:first-child {flex:1 1 145px;min-width:0;white-space:pre-line}
 .entry+.entry {border-top:1px solid var(--line)}
 .entry .fine,.entry .actions {margin-top:3px}
+.weekly {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.spark {text-align:center;white-space:nowrap;color:var(--soft);font-size:13px}
+.spark .bars {display:flex;justify-content:center;gap:5px;align-items:end;color:var(--mint)}
+.card[data-metric="Running"] .spark .bars {color:#93baff}
+.spark .bars span {width:10px;background:currentColor;border-radius:4px;opacity:.52}
+.spark .bars span:last-child {opacity:1}
 .weekstrip {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .week-day {background:var(--inset);min-width:0;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:3px}
 .week-day small {color:var(--soft);font-weight:600}
@@ -145,7 +151,8 @@ dialog::backdrop {background:#050b19bf}
   .week-day {padding:8px 1px;align-items:center;border-radius:9px;min-width:0}
   .week-day b {font-size:17px}
   .week-day span {width:6px;height:6px;overflow:hidden;background:currentColor;border-radius:50%;font-size:0}
-  .week-day:not(.complete) span {color:#7484a7}
+  .week-day:not(.complete) span {color:var(--cream)}
+  .week-day.open span {background:transparent;border:1px solid #8393b6}
   .month {gap:4px}
   .cell {min-height:48px;padding:3px;border-radius:9px}
   .month>b {font-size:11px}

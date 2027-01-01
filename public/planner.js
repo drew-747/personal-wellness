@@ -21,7 +21,7 @@ export function journal(date) {
 }
 export function log(date,sport,r={date,sport}) {
   const lift=sport==='strength';
-  edit(lift?'Log an exercise':'Log a run',[day,['name',lift?'Exercise':'Session','text',true],['minutes',lift?'Session minutes':'Duration · minutes','number',true,positive],
+  edit(lift?'Log an exercise':'Log a run',[[...day,{max:new Date().toLocaleDateString('sv')}],['name',lift?'Exercise':'Session','text',true],['minutes',lift?'Session minutes':'Duration · minutes','number',true,positive],
     ...lift?[['muscle','Primary muscle',muscles],['kg','Load · kg','number',true],['sets','Sets','number',true,whole],['reps','Reps per set','number',true,whole]]:[['km','Distance · km','number',true,positive],['effort','Effort',['Easy','Steady','Hard']]]],r,v=>put('logs',v),
     lift?'Added to the same day’s strength session. Only add missing exercises. Use the same session duration for each entry.':'Check for a Garmin duplicate after syncing. Remove the manual copy if it appears twice.');
 }
@@ -43,12 +43,18 @@ export function races(data,state) {
   function detail(r) {
     const until=daysBetween(today,r.date);
     const same=book.sessions.some(s=>s.date===r.date && s.status!=='Skipped') || book.races.some(x=>x.id!==r.id && x.date===r.date && x.status==='Registered');
-    const km=r.km || (filter==='Any distance'?5:+filter);
+    const km=r.km || (filter==='Any distance'?(r.distances.includes(5)?5:r.distances[0]):+filter);
     const reason=same?'Calendar conflict. Check your schedule.':goal && goal!==r && Math.abs(daysBetween(r.date,goal.date))<14?'Close to your registered race. Protect recovery.':
+      !recent.runs?'Verify your recent runs before choosing a distance.':
       km>recent.longest*1.5?'Beyond your recent long run. Review preparation first.':`${km} km fits your recent distance range. Consider an easy rehearsal.`;
     return card(r.name,{w:6,pill:r.status||'Discover'},big(short(r.date),r.date.slice(0,4)+' · '+(r.city||'')),
       el('strong',{},(r.distances?.join(' / ')||r.km)+' km · '+(until<0?'Past event':until+' days left')),
-      until>=0?fine(reason):null, fine([r.deadline&&'Closes '+r.deadline,r.fee,r.start,r.cutoff&&'Cutoff '+r.cutoff,r.elevation&&r.elevation+' m gain',r.note].filter(Boolean).join(' · ')),
+      until>=0?fine(reason):null,
+      r===goal?fold('Race preparation',
+        fine(`Last 28 days · ${recent.runs} runs, ${recent.km} km total, ${recent.longest} km longest. Check for missing training.`),
+        km>=42&&until<=112&&(recent.km<80||recent.runs<8)?fine('Review the full distance with a coach. Ask the organizer whether a shorter category is possible and when changes close. Avoid stacking missed runs.'):null,
+        fine('Review your long-run recovery, practice familiar fueling and confirm the start time, cutoff and kit collection.'),
+        actions(link('Review plan','#planner'),link('Check runs','#training'))):null, fine([r.deadline&&'Closes '+r.deadline,r.fee,r.start,r.cutoff&&'Cutoff '+r.cutoff,r.elevation&&r.elevation+' m gain',r.note].filter(Boolean).join(' · ')),
       r.checked?fine('Listed '+r.checked+' · verify availability and cutoffs.'):null,
       actions(r.url&&link('Organizer ↗',r.url),button(r.id?'Edit race':'Save race',()=>{const {distances,...base}=r;race({...base,km});}),r.id&&button('Delete',()=>remove('races',r))));
   }
@@ -71,10 +77,12 @@ export function weekStrip(data,state,start,compact=false) {
     const hit=sessions.find(s=>done.has(s.id));
     const label=race?.name||(hit||sessions[0])?.type||acts[0]?.type||acts[0]?.name||'Open';
     const completed=hit||(!sessions.length&&acts.length);
-    return button([el('small',{},weekday(date)),el('b',{},date.slice(-2)),el('span',{},completed?'✓ '+label:label)],()=>{
+    const dayButton=button([el('small',{},weekday(date)),el('b',{},date.slice(-2)),el('span',{},completed?'✓ '+label:label)],()=>{
       state.selected=date;state.week=start;state.month=date.slice(0,7);
       if(compact)location.hash='planner';else refresh();
-    },'week-day'+(date===data.today?' today':'')+(date===state.selected && !compact?' chosen':'')+(completed?' complete':''));
+    },'week-day'+(date===data.today?' today':'')+(date===state.selected && !compact?' chosen':'')+(completed?' complete':label==='Open'?' open':''));
+    dayButton.setAttribute('aria-label',full(date)+' · '+(completed?'Completed · ':'')+label);
+    return dayButton;
   }));
 }
 export function planner(data,state,openActivity,monthly=false) {
@@ -82,7 +90,7 @@ export function planner(data,state,openActivity,monthly=false) {
   const active=state.selected||today, done=matches(book.sessions,data.activities);
   const date=monthly?(active.startsWith(month)?active:month+'-01'):(active>=start&&active<=shift(start,6)?active:start);
   const move=n=>{
-    if(monthly){const d=at(month+'-01');d.setMonth(d.getMonth()+n);state.month=d.toLocaleDateString('sv');state.selected=state.month+'-01';}
+    if(monthly){const d=at(month+'-01');d.setMonth(d.getMonth()+n);state.selected=d.toLocaleDateString('sv');}
     else state.selected=shift(start,n*7);
     state.week=monday(state.selected);state.month=state.selected.slice(0,7);refresh();
   };
@@ -99,7 +107,7 @@ export function planner(data,state,openActivity,monthly=false) {
   const week=book.sessions.filter(s=>s.date>=start&&s.date<=shift(start,6)&&s.type!=='Rest' && s.status!=='Skipped');
   return {eyebrow:monthly?'Calendar':'Training / Planner',title:[monthly?d.toLocaleDateString('en',{month:'long',year:'numeric'}):short(start)+' – '+short(shift(start,6))],controls,
     body:grid(monthly?card('Monthly activity',{w:7},cells(),fine('Gold · race     Blue · planned     Mint · recorded')):card('Training week',{w:12,pill:week.filter(s=>done.has(s.id)).length+' / '+week.length+' complete'},weekStrip(data,state,start),actions(button('Preview starter week',()=>draft(start,today)),link('Month view','#calendar'))),
-      card(full(date),{w:monthly?5:7},actions(button('Plan session',()=>session({date}),'btn primary'),button('Check in',()=>journal(date)),button('Add race',()=>race({date}))),
+      card(full(date),{w:monthly?5:7},actions(button('Plan session',()=>session({date}),'btn primary'),date<=today&&button('Check in',()=>journal(date)),button('Add race',()=>race({date}))),
         other.map(r=>row(r.name,r.km+' km · '+r.status,button('Edit race',()=>race(r)))),
         agenda.map(s=>row(s.type+(s.minutes?' · '+s.minutes+' min':''),[done.has(s.id)?'Completed':s.status==='Auto'?'Planned':s.status,s.note,s.original&&'Moved from '+s.original].filter(Boolean).join(' · '),
           button('Edit / move',()=>session(s)),button('Delete',()=>remove('sessions',s)))),

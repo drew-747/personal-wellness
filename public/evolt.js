@@ -19,13 +19,14 @@ for (const [k,v] of Object.entries({kcal:'Calories',protein:'Protein · g', carb
 
 export function validateScan(s) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s.time) || !Number.isFinite(Date.parse(s.time)) ||
-      new Date(s.time) > new Date(Date.now()+86400000)) throw Error('Check the scan date and time.');
+      new Date(s.time+'Z').toISOString().slice(0,16)!==s.time || Date.parse(s.time)>Date.now()) throw Error('Check the scan date and time.');
   for (const k of Object.keys(measurements)) {
     if (s[k] != null && (!Number.isFinite(s[k]) || s[k] < 0 || s[k] > 20000)) throw Error('Check '+measurements[k]);
   }
   if (!(s.weight > 0 && s.weight < 700 && s.muscle > 0 && s.muscle <= (s.lean ?? s.weight) && s.pct > 0 && s.pct < 100))
     throw Error('Check weight, skeletal muscle mass and body fat percentage.');
-  if (s.lean != null && Math.abs(s.lean - s.weight*(1-s.pct/100)) > .5 ||
+  if (s.lean!=null && s.fat!=null && Math.abs(s.lean+s.fat-s.weight)>.3 ||
+      s.lean != null && Math.abs(s.lean - s.weight*(1-s.pct/100)) > .5 ||
       s.fat != null && Math.abs(s.fat - s.weight*s.pct/100) > .5)
     throw Error('Weight, lean mass and fat do not agree. Check the report and units.');
 }
@@ -46,7 +47,7 @@ export function extract(items, width, height) {
   const date = cell(21,66,150).match(/(\d\d)[-/](\d\d)[-/](\d{4})\s+(\d\d:\d\d)/);
   const unit = cell(164,103,281).toLowerCase();
   if (!date || !/\b(kg|lbs?)\b/.test(unit)) throw Error('Unknown date or weight unit. Enter the measurements manually.');
-  const s = {time:`${date[3]}-${date[2]}-${date[1]}T${date[4]}`, source:'Evolt PDF · page 1',
+  const s = {reportName:cell(164,66,360),time:`${date[3]}-${date[2]}-${date[1]}T${date[4]}`, source:'Evolt PDF · page 1',
     weight:value(164,103), waist:value(355,513), ratio:value(469,513), age:value(506,222), bwi:value(500,307)};
   if (/cm/i.test(cell(21,103))) s.height=value(21,103);
   for (const [x,keys] of [[21,'lean muscle proteinMass mineral water'],[164,'fat subcutaneous visceralMass area pct'],[307,'visceral icf ecf bmr tee']])
@@ -59,6 +60,9 @@ export function extract(items, width, height) {
     if (pair) { s[key+'Min']=+pair[1]; s[key+'Max']=+pair[2]; }
   }
   s.units=unit.includes('lb')?'lb':'kg';
+  const massCells=[cell(21,181),cell(21,221),cell(164,181)].join(' ');
+  if ((s.units==='kg'?/\blbs?\b/i:/\bkg\b/i).test(massCells))
+    throw Error('Conflicting weight units. Verify the original report and enter the values manually.');
   if (s.units==='lb') {
     for (const [k,label] of Object.entries(measurements)) if (label.endsWith('· kg') && s[k]!=null) s[k]=+(s[k]*.45359237).toFixed(2);
     if (/in/i.test(cell(355,513)) && s.waist) s.waist=+(s.waist*2.54).toFixed(1);
